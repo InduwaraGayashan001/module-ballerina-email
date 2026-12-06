@@ -87,11 +87,13 @@ public class EmailAccessClient {
                     "Error while initializing POP3 client properties: " + e.getMessage());
         }
         Session session = Session.getInstance(properties, null);
-        EmailEventObserver observer = EmailEventObserver.attach(clientEndpoint,
+        // Attached only once connected, so a failed reconnect keeps the earlier observer
+        EmailEventObserver observer = EmailEventObserver.attach(null,
                 EmailObservabilityConstants.PROTOCOL_POP3, type, host.getValue(), portOf(config));
         try {
             Store store = session.getStore(EmailConstants.POP_PROTOCOL);
             store.connect(host.getValue(), username.getValue(), password.getValue());
+            observer.attachTo(clientEndpoint);
             observer.linkState(true);
             clientEndpoint.addNativeData(EmailConstants.PROPS_STORE, store);
             clientEndpoint.addNativeData(EmailConstants.PROPS_HOST.getValue(), host.getValue());
@@ -152,11 +154,13 @@ public class EmailAccessClient {
                     "Error while initializing IMAP client properties: " + e.getMessage());
         }
         Session session = Session.getInstance(properties, null);
-        EmailEventObserver observer = EmailEventObserver.attach(clientEndpoint,
+        // Attached only once connected, so a failed reconnect keeps the earlier observer
+        EmailEventObserver observer = EmailEventObserver.attach(null,
                 EmailObservabilityConstants.PROTOCOL_IMAP, type, host.getValue(), portOf(config));
         try {
             Store store = session.getStore(EmailConstants.IMAP_PROTOCOL);
             store.connect(host.getValue(), username.getValue(), password.getValue());
+            observer.attachTo(clientEndpoint);
             observer.linkState(true);
             clientEndpoint.addNativeData(EmailConstants.PROPS_STORE, store);
             clientEndpoint.addNativeData(EmailConstants.PROPS_HOST.getValue(), host.getValue());

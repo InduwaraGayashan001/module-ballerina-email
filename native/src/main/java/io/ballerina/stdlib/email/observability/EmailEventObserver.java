@@ -88,12 +88,19 @@ public final class EmailEventObserver {
                                             Object port) {
         EmailEventObserver observer = new EmailEventObserver(ObserveUtils.isMetricsEnabled(), protocol, type, host,
                 port);
-        if (object != null) {
-            of(object).closed();
-            object.addNativeData(NATIVE_DATA_KEY, observer);
-        }
+        observer.attachTo(object);
         observer.registerLink();
         return observer;
+    }
+
+    /**
+     * Replaces the observer attached to the client object with this one, closing the earlier one.
+     */
+    public void attachTo(BObject object) {
+        if (object != null) {
+            of(object).closed();
+            object.addNativeData(NATIVE_DATA_KEY, this);
+        }
     }
 
     /**
