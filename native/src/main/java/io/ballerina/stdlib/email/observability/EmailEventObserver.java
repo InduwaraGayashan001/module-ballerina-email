@@ -260,12 +260,14 @@ public final class EmailEventObserver {
         }
     }
 
-    // Returns whether this was the last owner of the folder's backlog series
-    private boolean releaseBacklog(String folder) {
+    // The last owner removes the series under the same lock, so a new owner cannot register in between
+    private void releaseBacklog(String folder) {
         synchronized (BACKLOG_OWNERS_LOCK) {
             Integer owners = BACKLOG_OWNERS.computeIfPresent(backlogKey(folder),
                     (key, count) -> count > 1 ? count - 1 : null);
-            return owners == null;
+            if (owners == null) {
+                EmailMetricsUtil.removeBacklog(destinationContext(folder), folderContext(folder));
+            }
         }
     }
 
@@ -311,9 +313,7 @@ public final class EmailEventObserver {
         }
         linkState = LinkState.CLOSED;
         for (String folder : pendingSince.keySet()) {
-            if (releaseBacklog(folder)) {
-                EmailMetricsUtil.removeBacklog(destinationContext(folder), folderContext(folder));
-            }
+            releaseBacklog(folder);
         }
         pendingSince.clear();
     }

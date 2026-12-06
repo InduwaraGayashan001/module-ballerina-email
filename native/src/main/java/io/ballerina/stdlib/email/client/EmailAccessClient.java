@@ -319,11 +319,11 @@ public class EmailAccessClient {
         try {
             Store store = (Store) clientConnector.getNativeData(EmailConstants.PROPS_STORE);
             Folder folder = (Folder) clientConnector.getNativeData(EmailConstants.PROPS_FOLDER);
-            if (folder.isOpen()) {
-                folder.close(false);
-            }
             boolean storeClosed = false;
             try {
+                if (folder.isOpen()) {
+                    folder.close(false);
+                }
                 store.close();
                 storeClosed = true;
             } finally {
