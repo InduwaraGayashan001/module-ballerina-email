@@ -104,6 +104,18 @@ public final class EmailEventObserver {
     }
 
     /**
+     * Gives the client object a listener observer for the same server, keeping its connection and its link.
+     */
+    public static void asListener(BObject object, boolean connected) {
+        EmailEventObserver current = of(object);
+        if (current == DISABLED || current.isListener()) {
+            return;
+        }
+        attach(object, current.protocol, EmailObservabilityConstants.TYPE_LISTENER, current.serverAddress,
+                current.serverPort).linkState(connected);
+    }
+
+    /**
      * Returns the observer attached to the client object, or one that records nothing.
      */
     public static EmailEventObserver of(BObject object) {
@@ -225,14 +237,21 @@ public final class EmailEventObserver {
         EmailMetricsUtil.reportBacklogAge(folderContext(folder), age);
     }
 
-    // The cursor did not move, so its age keeps growing while reads fail
-    public synchronized void readFailed(String folder) {
+    public void readFailed(String folder) {
+        readFailed(folder, -1);
+    }
+
+    // The cursor did not move, so its age keeps growing while reads fail; a negative count is not known
+    public synchronized void readFailed(String folder, int pending) {
         if (!enabled || linkState == LinkState.CLOSED) {
             return;
         }
         track(folder, null);
         if (!isTracked(folder)) {
             return;
+        }
+        if (pending >= 0) {
+            EmailMetricsUtil.reportBacklog(destinationContext(folder), pending);
         }
         EmailMetricsUtil.reportBacklogAge(folderContext(folder), backlogAge(folder, Instant.now()));
     }

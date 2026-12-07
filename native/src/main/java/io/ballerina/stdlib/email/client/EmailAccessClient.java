@@ -132,10 +132,15 @@ public class EmailAccessClient {
                 EmailObservabilityConstants.TYPE_LISTENER)
                 : initPopClient(clientEndpoint, host, username, password, config,
                 EmailObservabilityConstants.TYPE_LISTENER);
-        if (previousStore instanceof Store && previousStore != clientEndpoint.getNativeData(
-                EmailConstants.PROPS_STORE)) {
+        if (!(previousStore instanceof Store store)) {
+            return result;
+        }
+        if (previousStore == clientEndpoint.getNativeData(EmailConstants.PROPS_STORE)) {
+            // The reconnect failed and the listener polls through the earlier connection, so it counts as a listener's
+            EmailEventObserver.asListener(clientEndpoint, store.isConnected());
+        } else {
             try {
-                ((Store) previousStore).close();
+                store.close();
             } catch (MessagingException e) {
                 log.debug("Error while closing the earlier store of the listener's client : ", e);
             }
@@ -255,6 +260,7 @@ public class EmailAccessClient {
         EmailEventObserver observer = EmailEventObserver.of(clientConnector);
         Instant readStart = Instant.now();
         boolean read = false;
+        int pending = -1;
         try {
             Store store = (Store) clientConnector.getNativeData(EmailConstants.PROPS_STORE);
             Object folderObj = clientConnector.getNativeData(EmailConstants.PROPS_FOLDER);
@@ -270,6 +276,7 @@ public class EmailAccessClient {
                 }
                 clientConnector.addNativeData(EmailConstants.PROPS_FOLDER, folder);
                 Message[] messages = folder.search(UNSEEN_FLAG);
+                pending = messages.length;
                 if (messages.length > 0) {
                     mapValue = EmailAccessUtil.getMapValue(messages[0]);
                     EmailDelivery.attach(messages[0], folder, mapValue);
@@ -293,21 +300,23 @@ public class EmailAccessClient {
             }
             return mapValue;
         } catch (MessagingException | IOException e) {
-            readFailed(observer, folderName, read, e);
+            readFailed(observer, folderName, read, pending, e);
             log.debug("Error while email folder operation : ", e);
             return CommonUtil.getBallerinaError(EmailConstants.ERROR, e.getMessage());
         } catch (IllegalStateException e) {
-            readFailed(observer, folderName, read, e);
+            readFailed(observer, folderName, read, pending, e);
             throw e;
         }
     }
 
-    private static void readFailed(EmailEventObserver observer, BString folderName, boolean read, Exception e) {
+    // Once the search has finished, every message it found is still pending, since a failed flag is retried
+    private static void readFailed(EmailEventObserver observer, BString folderName, boolean read, int pending,
+                                   Exception e) {
         if (read) {
             observer.settled(folderName.getValue(), false);
         }
         observer.failed(e);
-        observer.readFailed(folderName.getValue());
+        observer.readFailed(folderName.getValue(), pending);
     }
 
     private static Object portOf(BMap<BString, Object> config) {
