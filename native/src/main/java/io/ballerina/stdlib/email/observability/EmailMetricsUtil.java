@@ -22,7 +22,6 @@ import io.ballerina.runtime.observability.ObserveUtils;
 import io.ballerina.runtime.observability.metrics.DefaultMetricRegistry;
 import io.ballerina.runtime.observability.metrics.Gauge;
 import io.ballerina.runtime.observability.metrics.MetricId;
-import io.ballerina.runtime.observability.metrics.MetricRegistry;
 import io.ballerina.runtime.observability.metrics.StatisticConfig;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -145,59 +144,5 @@ final class EmailMetricsUtil {
         } catch (Throwable t) {
             log.debug("Failed to report the links active metric", t);
         }
-    }
-
-    static void reportBacklog(EmailEventObserverContext observerContext, long count) {
-        if (!ObserveUtils.isMetricsEnabled()) {
-            return;
-        }
-        try {
-            DefaultMetricRegistry.getInstance().gauge(backlogId(observerContext), NO_STATISTICS).setValue(count);
-        } catch (Throwable t) {
-            log.debug("Failed to report the in-progress metric", t);
-        }
-    }
-
-    static void reportBacklogAge(EmailEventObserverContext observerContext, double seconds) {
-        if (!ObserveUtils.isMetricsEnabled()) {
-            return;
-        }
-        try {
-            DefaultMetricRegistry.getInstance().gauge(backlogAgeId(observerContext), NO_STATISTICS)
-                    .setValue(seconds);
-        } catch (Throwable t) {
-            log.debug("Failed to report the in-progress age metric", t);
-        }
-    }
-
-    static void removeBacklog(EmailEventObserverContext backlogContext, EmailEventObserverContext ageContext) {
-        if (!ObserveUtils.isMetricsEnabled()) {
-            return;
-        }
-        try {
-            MetricRegistry registry = DefaultMetricRegistry.getInstance();
-            registry.unregister(registry.gauge(backlogId(backlogContext), NO_STATISTICS));
-            registry.unregister(registry.gauge(backlogAgeId(ageContext), NO_STATISTICS));
-        } catch (Throwable t) {
-            log.debug("Failed to remove the in-progress metrics", t);
-        }
-    }
-
-    private static MetricId backlogId(EmailEventObserverContext observerContext) {
-        observerContext.addTag(EmailObservabilityConstants.TAG_INPROGRESS_KIND,
-                EmailObservabilityConstants.INPROGRESS_BACKLOG);
-        observerContext.addTag(EmailObservabilityConstants.TAG_CONSUMER_GROUP, NONE);
-        observerContext.addTag(EmailObservabilityConstants.TAG_DESTINATION_PARTITION, NONE);
-        return new MetricId(EmailObservabilityConstants.METRIC_INPROGRESS[0],
-                EmailObservabilityConstants.METRIC_INPROGRESS[1], observerContext.getAllTags());
-    }
-
-    private static MetricId backlogAgeId(EmailEventObserverContext observerContext) {
-        observerContext.addTag(EmailObservabilityConstants.TAG_INPROGRESS_KIND,
-                EmailObservabilityConstants.INPROGRESS_BACKLOG);
-        observerContext.addTag(EmailObservabilityConstants.TAG_CONSUMER_GROUP, NONE);
-        observerContext.addTag(EmailObservabilityConstants.TAG_EVENT_BACKFILL, NONE);
-        return new MetricId(EmailObservabilityConstants.METRIC_INPROGRESS_SECONDS[0],
-                EmailObservabilityConstants.METRIC_INPROGRESS_SECONDS[1], observerContext.getAllTags());
     }
 }

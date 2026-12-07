@@ -39,8 +39,9 @@ class EmailDeliveryObserverContext extends ObserverContext {
 
     private final Map<String, String> spanTags;
 
-    EmailDeliveryObserverContext(EmailEventObserver observer, EmailDelivery delivery) {
+    EmailDeliveryObserverContext(EmailEventObserver observer, EmailDelivery delivery, String handlerName) {
         this.spanTags = EmailTracingUtil.standardSpanTags(observer, delivery == null ? null : delivery.getFolder());
+        spanTags.put(EmailObservabilityConstants.TAG_HANDLER_NAME, handlerName);
         if (delivery == null) {
             return;
         }

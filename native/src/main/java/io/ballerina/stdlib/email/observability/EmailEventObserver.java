@@ -29,13 +29,7 @@ import java.io.EOFException;
 import java.net.SocketException;
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
-import java.time.Duration;
-import java.time.Instant;
-import java.util.Date;
-import java.util.HashMap;
 import java.util.Locale;
-import java.util.Map;
-import java.util.concurrent.ConcurrentHashMap;
 
 import javax.mail.FolderClosedException;
 import javax.mail.Message;
@@ -55,10 +49,6 @@ public final class EmailEventObserver {
     private static final EmailEventObserver DISABLED = new EmailEventObserver(false,
             EmailObservabilityConstants.PROTOCOL_SMTP, EmailObservabilityConstants.TYPE_CLIENT, null, null);
 
-    // Clients with the same server and folder share the backlog series, so only the last one to close removes them
-    private static final Object BACKLOG_OWNERS_LOCK = new Object();
-    private static final Map<String, Integer> BACKLOG_OWNERS = new HashMap<>();
-
     private enum LinkState { NEW, UP, DOWN, CLOSED }
 
     private final boolean enabled;
@@ -66,12 +56,8 @@ public final class EmailEventObserver {
     private final String type;
     private final String serverAddress;
     private final String serverPort;
-    private final Instant createdAt = Instant.now();
 
     private LinkState linkState = LinkState.NEW;
-
-    // Per folder: the arrival of the oldest message not taken yet, or the start of the last read that emptied it
-    private final Map<String, Instant> pendingSince = new ConcurrentHashMap<>();
 
     EmailEventObserver(boolean enabled, String protocol, String type, String host, Object port) {
         this.enabled = enabled;
@@ -183,19 +169,6 @@ public final class EmailEventObserver {
                 handled ? NONE : EmailObservabilityConstants.REASON_NO_HANDLER_MATCHED, NONE, 1);
     }
 
-    // POP3 has no received date, so the sent date stands in
-    public Date arrivalOf(Message message) {
-        if (!enabled || message == null) {
-            return null;
-        }
-        try {
-            Date received = message.getReceivedDate();
-            return received != null ? received : message.getSentDate();
-        } catch (Exception e) {
-            return null;
-        }
-    }
-
     static long sizeOf(Message message) {
         try {
             return message == null ? 0 : Math.max(0, message.getSize());
@@ -221,94 +194,6 @@ public final class EmailEventObserver {
         EmailMetricsUtil.reportInternalOperationDuration(destinationContext(folder),
                 EmailObservabilityConstants.OPERATION_POLL, errorType(result),
                 (System.nanoTime() - startNanos) / 1_000_000_000.0);
-    }
-
-    // Synchronized with closed(), so a read that ends after the close cannot bring back the series it removed
-    public synchronized void backlog(String folder, int remaining, Date oldestRemaining, Instant readStart) {
-        if (!enabled || linkState == LinkState.CLOSED) {
-            return;
-        }
-        double age = backlog(folder, remaining, oldestRemaining == null ? null : oldestRemaining.toInstant(),
-                readStart, Instant.now());
-        if (!isTracked(folder)) {
-            return;
-        }
-        EmailMetricsUtil.reportBacklog(destinationContext(folder), Math.max(0, remaining));
-        EmailMetricsUtil.reportBacklogAge(folderContext(folder), age);
-    }
-
-    public void readFailed(String folder) {
-        readFailed(folder, -1);
-    }
-
-    // The cursor did not move, so its age keeps growing while reads fail; a negative count is not known
-    public synchronized void readFailed(String folder, int pending) {
-        if (!enabled || linkState == LinkState.CLOSED) {
-            return;
-        }
-        track(folder, null);
-        if (!isTracked(folder)) {
-            return;
-        }
-        if (pending >= 0) {
-            EmailMetricsUtil.reportBacklog(destinationContext(folder), pending);
-        }
-        EmailMetricsUtil.reportBacklogAge(folderContext(folder), backlogAge(folder, Instant.now()));
-    }
-
-    double backlog(String folder, int remaining, Instant oldestRemaining, Instant readStart, Instant now) {
-        Instant since = remaining > 0 && oldestRemaining != null ? oldestRemaining : readStart;
-        track(folder, since);
-        return remaining > 0 ? secondsBetween(since, now) : 0;
-    }
-
-    double backlogAge(String folder, Instant now) {
-        return secondsBetween(pendingSince.getOrDefault(folder, createdAt), now);
-    }
-
-    // A folder past the limit gets no series, as closed() removes only the tracked ones
-    boolean isTracked(String folder) {
-        return pendingSince.containsKey(folder);
-    }
-
-    // A null time keeps the folder's cursor, or starts it at the observer's creation
-    private void track(String folder, Instant since) {
-        if (pendingSince.size() >= EmailObservabilityConstants.MAX_TRACKED_FOLDERS
-                && !pendingSince.containsKey(folder)) {
-            return;
-        }
-        Instant previous = since == null ? pendingSince.putIfAbsent(folder, createdAt)
-                : pendingSince.put(folder, since);
-        if (previous == null && enabled) {
-            synchronized (BACKLOG_OWNERS_LOCK) {
-                BACKLOG_OWNERS.merge(backlogKey(folder), 1, Integer::sum);
-            }
-        }
-    }
-
-    // The last owner removes the series under the same lock, so a new owner cannot register in between
-    private void releaseBacklog(String folder) {
-        synchronized (BACKLOG_OWNERS_LOCK) {
-            Integer owners = BACKLOG_OWNERS.computeIfPresent(backlogKey(folder),
-                    (key, count) -> count > 1 ? count - 1 : null);
-            if (owners == null) {
-                EmailMetricsUtil.removeBacklog(destinationContext(folder), folderContext(folder));
-            }
-        }
-    }
-
-    int backlogOwners(String folder) {
-        synchronized (BACKLOG_OWNERS_LOCK) {
-            return BACKLOG_OWNERS.getOrDefault(backlogKey(folder), 0);
-        }
-    }
-
-    private String backlogKey(String folder) {
-        return String.join("|", protocol, type, serverAddress, serverPort, folder);
-    }
-
-    private static double secondsBetween(Instant from, Instant to) {
-        return Math.max(0, Duration.between(from, to).toMillis() / 1000.0);
     }
 
     public synchronized void linkState(boolean up) {
@@ -338,10 +223,6 @@ public final class EmailEventObserver {
             EmailMetricsUtil.reportLinksActive(context(), -1);
         }
         linkState = LinkState.CLOSED;
-        for (String folder : pendingSince.keySet()) {
-            releaseBacklog(folder);
-        }
-        pendingSince.clear();
     }
 
     synchronized boolean isLinkUp() {
@@ -362,13 +243,6 @@ public final class EmailEventObserver {
     private EmailEventObserverContext destinationContext(String folder) {
         return new EmailEventObserverContext(protocol, type, serverAddress, serverPort, folder,
                 destinationKind(folder));
-    }
-
-    private EmailEventObserverContext folderContext(String folder) {
-        EmailEventObserverContext observerContext = context();
-        observerContext.addTag(EmailObservabilityConstants.TAG_DESTINATION_TEMPLATE,
-                folder == null || folder.isEmpty() ? NONE : folder);
-        return observerContext;
     }
 
     // Tags the runtime's own metrics of a client call or handler run so they filter like the event_* metrics

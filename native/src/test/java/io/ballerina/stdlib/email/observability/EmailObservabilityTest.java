@@ -24,7 +24,6 @@ import org.testng.annotations.Test;
 
 import java.net.ConnectException;
 import java.net.SocketException;
-import java.time.Instant;
 import java.util.Date;
 import java.util.Map;
 import java.util.Properties;
@@ -109,92 +108,6 @@ public class EmailObservabilityTest {
     }
 
     @Test
-    public void testCursorAgeOfDrainedFolder() {
-        EmailEventObserver observer = listener();
-        Instant readStart = Instant.parse("2026-01-01T10:00:00Z");
-        Assert.assertEquals(observer.backlog("INBOX", 0, null, readStart, readStart.plusSeconds(1)), 0.0);
-        // Reads that fail afterwards leave the cursor where it was, so its age grows from the last drained read
-        Assert.assertEquals(observer.backlogAge("INBOX", readStart.plusSeconds(90)), 90.0);
-    }
-
-    @Test
-    public void testCursorAgeWithMessagesWaiting() {
-        EmailEventObserver observer = listener();
-        Instant arrived = Instant.parse("2026-01-01T09:58:00Z");
-        Instant readStart = Instant.parse("2026-01-01T10:00:00Z");
-        Assert.assertEquals(observer.backlog("INBOX", 3, arrived, readStart, readStart), 120.0);
-        Assert.assertEquals(observer.backlogAge("INBOX", readStart.plusSeconds(60)), 180.0);
-        // Once the folder is drained the age is zero again
-        Assert.assertEquals(observer.backlog("INBOX", 0, null, readStart.plusSeconds(60),
-                readStart.plusSeconds(60)), 0.0);
-        // The cursor is kept per folder
-        Assert.assertEquals(observer.backlog("Archive", 1, arrived, readStart, readStart), 120.0);
-    }
-
-    @Test
-    public void testCursorResetOnClose() {
-        EmailEventObserver observer = listener();
-        Instant arrived = Instant.parse("2000-01-01T00:00:00Z");
-        observer.backlog("INBOX", 1, arrived, arrived, arrived);
-        observer.closed();
-        Assert.assertTrue(observer.backlogAge("INBOX", Instant.now().plusSeconds(1)) < 60);
-    }
-
-    @Test
-    public void testNoBacklogAfterClose() {
-        EmailEventObserver observer = listener();
-        observer.closed();
-        // A read that ends after the close
-        Instant arrived = Instant.parse("2000-01-01T00:00:00Z");
-        observer.backlog("INBOX", 1, Date.from(arrived), arrived);
-        observer.readFailed("Archive");
-        Assert.assertFalse(observer.isTracked("INBOX"));
-        Assert.assertFalse(observer.isTracked("Archive"));
-    }
-
-    @Test
-    public void testSharedBacklogKeptUntilLastClose() {
-        EmailEventObserver first = new EmailEventObserver(true, EmailObservabilityConstants.PROTOCOL_IMAP,
-                EmailObservabilityConstants.TYPE_CLIENT, "shared.example.com", 993L);
-        EmailEventObserver second = new EmailEventObserver(true, EmailObservabilityConstants.PROTOCOL_IMAP,
-                EmailObservabilityConstants.TYPE_CLIENT, "Shared.Example.com", 993L);
-        Instant readStart = Instant.parse("2026-01-01T10:00:00Z");
-        first.backlog("INBOX", 0, null, readStart, readStart);
-        first.backlog("INBOX", 1, readStart, readStart, readStart);
-        second.readFailed("INBOX");
-        Assert.assertEquals(second.backlogOwners("INBOX"), 2);
-        first.closed();
-        Assert.assertEquals(second.backlogOwners("INBOX"), 1);
-        second.closed();
-        Assert.assertEquals(second.backlogOwners("INBOX"), 0);
-    }
-
-    @Test
-    public void testTrackedFolderLimit() {
-        EmailEventObserver observer = listener();
-        Instant readStart = Instant.parse("2026-01-01T10:00:00Z");
-        for (int i = 0; i < EmailObservabilityConstants.MAX_TRACKED_FOLDERS; i++) {
-            observer.backlog("folder" + i, 0, null, readStart, readStart);
-        }
-        observer.backlog("INBOX", 1, Date.from(readStart), readStart);
-        observer.readFailed("Archive");
-        Assert.assertFalse(observer.isTracked("INBOX"));
-        Assert.assertFalse(observer.isTracked("Archive"));
-        // A folder already tracked is still reported
-        observer.readFailed("folder0");
-        Assert.assertTrue(observer.isTracked("folder0"));
-    }
-
-    @Test
-    public void testCursorAgeWithUnknownArrival() {
-        EmailEventObserver observer = listener();
-        Instant readStart = Instant.parse("2026-01-01T10:00:00Z");
-        Assert.assertEquals(observer.backlog("INBOX", 2, null, readStart, readStart.plusSeconds(5)), 5.0);
-        // An arrival time in the future, from a skewed clock, is not a negative age
-        Assert.assertEquals(observer.backlog("INBOX", 1, readStart.plusSeconds(30), readStart, readStart), 0.0);
-    }
-
-    @Test
     public void testTraceHeaders() {
         Assert.assertTrue(EmailDelivery.traceHeadersOf(null, "a=b", "k=v").isEmpty());
         Map<String, String> traceContext = EmailDelivery.traceHeadersOf(" " + TRACEPARENT + " ", "vendor=1", null);
@@ -237,7 +150,7 @@ public class EmailObservabilityTest {
         message.setHeader("traceparent", TRACEPARENT);
         message.setText("hello");
         EmailDeliveryObserverContext context = new EmailDeliveryObserverContext(listener(),
-                EmailDelivery.of(message, null));
+                EmailDelivery.of(message, null), EmailObservabilityConstants.HANDLER_ON_MESSAGE);
         Object traceProperties = context.getProperty(ObservabilityConstants.PROPERTY_TRACE_PROPERTIES);
         Assert.assertTrue(traceProperties instanceof Map);
         Assert.assertEquals(((Map<?, ?>) traceProperties).get("traceparent"), TRACEPARENT);
@@ -245,7 +158,8 @@ public class EmailObservabilityTest {
 
     @Test
     public void testHandlerContextWithoutDelivery() {
-        EmailDeliveryObserverContext context = new EmailDeliveryObserverContext(listener(), null);
+        EmailDeliveryObserverContext context = new EmailDeliveryObserverContext(listener(), null,
+                EmailObservabilityConstants.HANDLER_ON_MESSAGE);
         Assert.assertNull(context.getProperty(ObservabilityConstants.PROPERTY_TRACE_PROPERTIES));
     }
 
@@ -267,10 +181,8 @@ public class EmailObservabilityTest {
         observer.dispatched("INBOX", false);
         observer.settled("INBOX", true);
         observer.published(true, 10);
-        observer.readFailed("INBOX");
         observer.linkState(true);
         Assert.assertFalse(observer.isLinkUp());
-        Assert.assertNull(observer.arrivalOf(null));
         Assert.assertEquals(EmailTracingUtil.sizeOf(null), -1);
     }
 }

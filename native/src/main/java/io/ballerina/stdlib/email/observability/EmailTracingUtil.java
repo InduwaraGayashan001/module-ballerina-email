@@ -111,10 +111,9 @@ public final class EmailTracingUtil {
         }
         try {
             ObserverContext context = ObserveUtils.isTracingEnabled()
-                    ? new EmailDeliveryObserverContext(observer, EmailDelivery.from(email))
+                    ? new EmailDeliveryObserverContext(observer, EmailDelivery.from(email), handlerName)
                     : new ObserverContext();
             observer.tagRuntimeContext(context, folder);
-            context.addTag(EmailObservabilityConstants.TAG_HANDLER_NAME, handlerName);
             return context;
         } catch (Throwable t) {
             log.debug("Failed to create the observer context of an email handler", t);

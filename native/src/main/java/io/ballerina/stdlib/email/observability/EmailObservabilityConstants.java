@@ -30,10 +30,6 @@ public final class EmailObservabilityConstants {
             "event_bytes_transferred_total", "Total payload bytes moved"};
     static final String[] METRIC_INTERNAL_OPERATION_DURATION = {
             "event_internal_operation_duration_seconds", "Time taken by calls the connector makes on its own"};
-    static final String[] METRIC_INPROGRESS = {
-            "event_inprogress", "Events taken from the source but not yet finished"};
-    static final String[] METRIC_INPROGRESS_SECONDS = {
-            "event_inprogress_seconds", "How old the oldest event not yet finished is"};
     static final String[] METRIC_LINKS_ACTIVE = {
             "event_links_active", "Links to the mail server that are currently up"};
 
@@ -58,7 +54,6 @@ public final class EmailObservabilityConstants {
     static final String TAG_EVENT_OUTCOME_REASON = "event.outcome_reason";
     static final String TAG_HANDLER_NAME = "handler.name";
     static final String TAG_EVENT_TYPE = "event.type";
-    static final String TAG_INPROGRESS_KIND = "inprogress.kind";
     static final String TAG_LINK_KIND = "link.kind";
     static final String TAG_OPERATION_TYPE = "operation.type";
     static final String TAG_EVENT_BACKFILL = "event.backfill";
@@ -99,12 +94,10 @@ public final class EmailObservabilityConstants {
     static final String REASON_ACK_FAILED = "ack_failed";
     static final String REASON_NO_HANDLER_MATCHED = "no_handler_matched";
 
-    static final String INPROGRESS_BACKLOG = "backlog";
     static final String LINK_CONNECTION = "connection";
     static final String OPERATION_POLL = "poll";
 
     static final String TRACEPARENT = "traceparent";
-    static final int MAX_TRACKED_FOLDERS = 100;
 
     private EmailObservabilityConstants() {
     }

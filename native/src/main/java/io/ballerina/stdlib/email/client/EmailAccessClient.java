@@ -38,7 +38,6 @@ import org.slf4j.LoggerFactory;
 
 import java.io.IOException;
 import java.security.GeneralSecurityException;
-import java.time.Instant;
 import java.util.Properties;
 
 import javax.mail.Flags;
@@ -258,9 +257,7 @@ public class EmailAccessClient {
     private static Object readMessageFromFolder(BObject clientConnector, BString folderName) {
         BMap<BString, Object> mapValue = null;
         EmailEventObserver observer = EmailEventObserver.of(clientConnector);
-        Instant readStart = Instant.now();
         boolean read = false;
-        int pending = -1;
         try {
             Store store = (Store) clientConnector.getNativeData(EmailConstants.PROPS_STORE);
             Object folderObj = clientConnector.getNativeData(EmailConstants.PROPS_FOLDER);
@@ -276,7 +273,6 @@ public class EmailAccessClient {
                 }
                 clientConnector.addNativeData(EmailConstants.PROPS_FOLDER, folder);
                 Message[] messages = folder.search(UNSEEN_FLAG);
-                pending = messages.length;
                 if (messages.length > 0) {
                     mapValue = EmailAccessUtil.getMapValue(messages[0]);
                     EmailDelivery.attach(messages[0], folder, mapValue);
@@ -291,8 +287,6 @@ public class EmailAccessClient {
                     folder.setFlags(new int[]{messages[0].getMessageNumber()}, flags, true);
                     observer.settled(folderName.getValue(), true);
                 }
-                observer.backlog(folderName.getValue(), Math.max(0, messages.length - 1),
-                        messages.length > 1 ? observer.arrivalOf(messages[1]) : null, readStart);
                 observer.linkState(true);
                 if (log.isDebugEnabled()) {
                     log.debug("Got the messages. Email count = " + messages.length);
@@ -300,23 +294,20 @@ public class EmailAccessClient {
             }
             return mapValue;
         } catch (MessagingException | IOException e) {
-            readFailed(observer, folderName, read, pending, e);
+            readFailed(observer, folderName, read, e);
             log.debug("Error while email folder operation : ", e);
             return CommonUtil.getBallerinaError(EmailConstants.ERROR, e.getMessage());
         } catch (IllegalStateException e) {
-            readFailed(observer, folderName, read, pending, e);
+            readFailed(observer, folderName, read, e);
             throw e;
         }
     }
 
-    // Once the search has finished, every message it found is still pending, since a failed flag is retried
-    private static void readFailed(EmailEventObserver observer, BString folderName, boolean read, int pending,
-                                   Exception e) {
+    private static void readFailed(EmailEventObserver observer, BString folderName, boolean read, Exception e) {
         if (read) {
             observer.settled(folderName.getValue(), false);
         }
         observer.failed(e);
-        observer.readFailed(folderName.getValue(), pending);
     }
 
     private static Object portOf(BMap<BString, Object> config) {
