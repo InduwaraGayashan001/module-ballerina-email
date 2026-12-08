@@ -127,12 +127,14 @@ public class EmailListener {
             ObjectType serviceType = (ObjectType) TypeUtils.getReferredType(TypeUtils.getType(service));
             if (serviceType != null && serviceType.getName() != null) {
                 registeredServices.put(serviceType.getName(), service);
+                observer.handlerAttached(true);
             }
         }
     }
 
     protected void setObserver(EmailEventObserver observer) {
         this.observer = observer;
+        observer.handlerAttached(!registeredServices.isEmpty());
     }
 
     private void callMethod(BObject service, String methodName, Object args) {

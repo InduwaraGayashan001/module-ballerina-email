@@ -58,6 +58,7 @@ public final class EmailEventObserver {
     private final String serverPort;
 
     private LinkState linkState = LinkState.NEW;
+    private volatile boolean handlerAttached;
 
     EmailEventObserver(boolean enabled, String protocol, String type, String host, Object port) {
         this.enabled = enabled;
@@ -125,8 +126,18 @@ public final class EmailEventObserver {
         return EmailObservabilityConstants.TYPE_LISTENER.equals(type);
     }
 
-    private String handlerName() {
-        return isListener() ? EmailObservabilityConstants.HANDLER_ON_MESSAGE : NONE;
+    // A listener with no service has chosen no handler, so its events are settled with none
+    String handlerName() {
+        return isListener() && handlerAttached ? EmailObservabilityConstants.HANDLER_ON_MESSAGE : NONE;
+    }
+
+    /**
+     * Records whether a service is attached to the listener this observer reads for.
+     */
+    public void handlerAttached(boolean attached) {
+        if (enabled) {
+            handlerAttached = attached;
+        }
     }
 
     // SMTP recipients are unbounded and personal, so a send has no destination

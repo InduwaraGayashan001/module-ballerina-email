@@ -55,6 +55,18 @@ public class EmailObservabilityTest {
     }
 
     @Test
+    public void testHandlerNameFollowsAttachedService() {
+        EmailEventObserver observer = listener();
+        Assert.assertEquals(observer.handlerName(), "none");
+        observer.handlerAttached(true);
+        Assert.assertEquals(observer.handlerName(), EmailObservabilityConstants.HANDLER_ON_MESSAGE);
+        EmailEventObserver client = new EmailEventObserver(true, EmailObservabilityConstants.PROTOCOL_IMAP,
+                EmailObservabilityConstants.TYPE_CLIENT, "imap.example.com", 993L);
+        client.handlerAttached(true);
+        Assert.assertEquals(client.handlerName(), "none");
+    }
+
+    @Test
     public void testCanonicalHost() {
         Assert.assertEquals(EmailEventObserver.canonicalHost("[::1]"), "::1");
         Assert.assertEquals(EmailEventObserver.canonicalHost(""), "none");
